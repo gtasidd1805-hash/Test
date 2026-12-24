@@ -1,0 +1,326 @@
+from enum import Enum, auto
+from src.config.types.config_value_multi_selection import ConfigValueMultiSelection
+from src.config.types.config_value import ConfigValue, ConfigValueTag
+from src.config.types.config_value_float import ConfigValueFloat
+from src.config.types.config_value_int import ConfigValueInt
+from src.config.types.config_value_selection import ConfigValueSelection
+from src.config.types.config_value_string import ConfigValueString
+from src.config.types.config_value_bool import ConfigValueBool
+import json
+
+class NarrationHandlingEnum(Enum):
+    CUT_NARRATIONS = auto()
+    RESPECTIVE_CHARACTER_SPEAKS_NARRATION = auto()
+    USE_NARRATOR = auto()
+    DEACTIVATE_HANDLING_OF_NARRATIONS = auto()
+
+    @property
+    def display_name(self) -> str:
+        return {
+            self.CUT_NARRATIONS: "Cut narrations",
+            self.RESPECTIVE_CHARACTER_SPEAKS_NARRATION: "Respective character speaks its narrations",
+            self.USE_NARRATOR: "Use narrator",
+            self.DEACTIVATE_HANDLING_OF_NARRATIONS: "Deactivate handling of narrations",
+        }[self]
+
+class NarrationIndicatorsEnum(Enum):
+    PARANTHESES = auto()
+    ASTERISKS = auto()
+    BRACKETS = auto()
+
+    @property
+    def display_name(self) -> str:
+        return {
+            self.PARANTHESES: "()",
+            self.ASTERISKS: "**",
+            self.BRACKETS: "[]",
+        }[self]
+
+class LLMDefinitions:
+    @staticmethod
+    def get_llm_api_config_value() -> ConfigValue:
+        description = """Selects the LLM service to connect to (either local or via an API).
+        
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
+
+            If you are using an API (OpenAI, OpenRouter, NanoGPT, Hapuppy, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
+            - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
+            - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+            - Hapuppy: `HAPUPPY_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+            - CrofAI: `CROF_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
+        return ConfigValueSelection("llm_api","Single NPC LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Hapuppy", "CrofAI", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+
+    @staticmethod
+    def get_model_config_value() -> ConfigValue:
+        model_description = """Select the model to use. Press the *Update* button to load a list of models available from the service selected above.
+                            The list does not provide all details about the models. For additional information please refer to the corresponding sites:
+                            - OpenRouter: https://openrouter.ai/docs#models
+                            - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/
+                            - Hapuppy: https://hapuppy.com/en/"""
+        return ConfigValueSelection("model","Single NPC Model",model_description,"google/gemma-2-9b-it:free",["Custom Model"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+    
+    
+    @staticmethod
+    def get_llm_priority_config_value() -> ConfigValue:
+        description = """(OpenRouter only) Select the priority of choosing an LLM service provider:
+                        - Balanced (default): Prioritize the provider with the lowest price which has not experienced recent outages.
+                        - Price: Prioritize the provider with the lowest price, regardless of recent outages.
+                        - Speed: Prioritize the provider with the fastest response times.
+                        For more information: see here: https://openrouter.ai/docs/features/provider-routing"""
+        return ConfigValueSelection("llm_priority", "Priority", description, "Balanced", ["Balanced", "Price", "Speed"], allows_free_edit=False)
+
+    @staticmethod
+    def get_max_response_sentences_single_config_value() -> ConfigValue:
+        description = "The maximum number of sentences returned by the LLM on each response in a player<->NPC conversation. Lower this value to reduce waffling.\nNote: The setting 'Number Words TTS' in the Text-to-Speech tab takes precedence over this setting."
+        return ConfigValueInt("max_response_sentences_single","Max Sentences per Response (Single NPC)", description, 4, 1, 999, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+    
+    @staticmethod
+    def get_max_response_sentences_multi_config_value() -> ConfigValue:
+        description = "The maximum number of sentences returned by the LLM on each response in a player<->multi-NPC conversation. Lower this value to reduce waffling.\nNote: The setting 'Number Words TTS' in the Text-to-Speech tab takes precedence over this setting."
+        return ConfigValueInt("max_response_sentences_multi","Max Sentences per Response (Multi NPC)", description, 12, 1, 999, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+    
+    @staticmethod
+    def get_custom_token_count_config_value() -> ConfigValue:
+        description = """If the model chosen is not recognised by Mantella, the token count for the given model will default to this number.
+                    If this is not the correct token count for your chosen model, you can change it here.
+                    Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
+        return ConfigValueInt("custom_token_count","Single NPC Custom Token Count",description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+    
+    @staticmethod
+    def get_wait_time_buffer_config_value() -> ConfigValue:
+        description = """Time to wait (in seconds) before generating the next voiceline.
+                        Mantella waits for the duration of a given voiceline's .wav file + an extra buffer to account for processing overhead.
+                        If you are noticing that some voicelines are not being said in-game, try increasing this buffer."""
+        return ConfigValueFloat("wait_time_buffer","Wait Time Buffer",description, 0, -999, 999,tags=[ConfigValueTag.advanced])
+    
+    @staticmethod
+    def get_llm_params_config_value() -> ConfigValue:
+        value = """{
+                        "max_tokens": 250,
+                        "stop": ["#"]
+                    }"""
+        description = """Parameters passed as part of the request to the LLM.
+                        A list of the most common parameters can be found here: https://openrouter.ai/docs/parameters.
+                        Note that available parameters can vary per LLM provider."""
+        return ConfigValueString("llm_params", "Single NPC Parameters", description, value, tags=[ConfigValueTag.basic], row_group="llm_params_row")
+
+    @staticmethod
+    def get_sonnet_prompt_caching_config_value() -> ConfigValue:
+        description = (
+            "(OpenRouter + Claude) Enable Anthropic prompt caching for Anthropic Claude models via OpenRouter."
+        )
+        return ConfigValueBool(
+            "sonnet_prompt_caching_enabled",
+            "Enable Claude Prompt Caching",
+            description,
+            False,
+            tags=[ ConfigValueTag.share_row, ConfigValueTag.advanced],
+        )
+
+    @staticmethod
+    def get_allow_per_character_llm_overrides_config_value() -> ConfigValue:
+        description = """Allow per-character LLM model overrides for one-on-one conversations.
+                        When enabled, individual characters can use different LLM models specified in the character CSV files.
+                        You need to add two new columns in the main CSV file and override csv/json files:
+                        - llm_service: specifies the service provider (e.g., "nano", "or", "hapu").
+                        - model: specifies the model name.
+                        The global LLM settings will still be used as the default for characters without specific overrides."""
+        return ConfigValueBool("allow_per_character_llm_overrides", "Allow Per-Character LLM Overrides", description, False, tags=[ConfigValueTag.share_row, ConfigValueTag.advanced])
+
+    @staticmethod
+    def get_enable_character_tag_reading_config_value() -> ConfigValue:
+        description = """When enabled, character tags from the CSV files will be processed and used to expand character bios with additional template information.
+                        When disabled, only the base character bio will be used without any tag-based expansions.
+                        SETUP INSTRUCTIONS:
+                        1. Create a new CSV file at: data\\Skyrim\\bio_templates\\bio_templates.csv
+                        2. Add two columns to this file: 'tag' and 'description'
+                        3. Add a new column 'tags_overwrite' to your main character CSV file (and any override files)
+                        4. Add a new column 'tags' to your main character CSV file (and any override files)
+                        HOW TO USE:
+                        In bio_templates.csv, define tags and their descriptions like this:
+                        tag,description
+                        warrior,Known for exceptional combat prowess.
+                        In your main character CSV file, add relevant tags to the 'tags_overwrite'/'tags' column for each character:
+                        tags
+                        warrior,mage                        
+                        RUNTIME BEHAVIOR:
+                        - 'tags' will be appended across stacked override files
+                        - If 'tags_overwrite' is non-empty for a character, it takes precedence and becomes the ONLY effective tags for that character (ignores 'tags')
+                        When character bios are rendered, the system will automatically inject the descriptions of all tags associated with that character into their bio.
+                        NOTES:
+                        - Multiple tags per character are supported (separate with commas)
+                        - Tag descriptions are combined seamlessly into the final bio
+                        - Tags are case-sensitive and must match exactly between the template file and character CSV
+                        - Bios and bio templates may contain the exact placeholder {player_name}; it will be replaced with the current player's name, or with "the player" if no player is present."""
+        return ConfigValueBool("enable_character_tag_reading", "Enable Character Tag Reading", description, True, tags=[ConfigValueTag.share_row, ConfigValueTag.advanced])
+
+    @staticmethod
+    def get_apply_profile_one_on_one_config_value() -> ConfigValue:
+        description = """Automatically apply saved LLM profile parameters for one-on-one conversations.
+                        When enabled, if a profile exists for the selected model, its parameters will be used instead of the manually configured parameters.
+                        When disabled, manually configured parameters will always be used."""
+        return ConfigValueBool("apply_profile_one_on_one", "Apply Profile for One-on-One Conversations", description, False, tags=[], row_group="apply_profile_row")
+
+    @staticmethod 
+    def get_apply_profile_multi_npc_config_value() -> ConfigValue:
+        description = """Automatically apply saved LLM profile parameters for multi-NPC conversations.
+                        When enabled, if a profile exists for the selected multi-NPC model, its parameters will be used instead of the manually configured parameters.
+                        When disabled, manually configured parameters will always be used."""
+        return ConfigValueBool("apply_profile_multi_npc", "Apply Profile for Multi-NPC Conversations", description, False, tags=[], row_group="apply_profile_row")
+
+    @staticmethod
+    def get_apply_profile_summaries_config_value() -> ConfigValue:
+        description = """Automatically apply saved LLM profile parameters for conversation summaries.
+                        When enabled, if a profile exists for the selected summary model, its parameters will be used instead of the manually configured parameters.
+                        When disabled, manually configured parameters will always be used."""
+        return ConfigValueBool("apply_profile_summaries", "Apply Profile for Summaries", description, False, tags=[], row_group="apply_profile_row")
+
+    #LLM output parsing options
+
+    @staticmethod
+    def get_narration_handling() -> ConfigValue:
+        description = """How to handle narrations in the output of the LLM.
+                                            - Cut narrations: Removes narrations from the output.
+                                            - Respective character speaks its narrations: The currently active character will speak it's actions out aloud.
+                                            - Use narrator: Narrations will be spoken by a special narrator. The voice model can be set by the config value 'Narrator voice' below.
+                                            - Deactivate handling of narrations: Any narration or speech indicators will be ignored during parsing.
+                                            
+                                            Note: The seperation of narration and speech is experimental and may not work if the LLM output is not formatted well."""
+        options = [e.display_name for e in NarrationHandlingEnum]
+        return ConfigValueSelection("narration_handling", "Narration Handling", description, NarrationHandlingEnum.CUT_NARRATIONS.display_name, options, corresponding_enums=list(NarrationHandlingEnum), tags=[ConfigValueTag.advanced,ConfigValueTag.share_row])
+    
+    @staticmethod
+    def get_narrator_voice() -> ConfigValue:
+        description = """Which voice model to use if 'Narration Handling' is set to 'Use narrator'.
+                        Must be a valid voice model from the current TTS. Same rules apply as for choosing a voice for the player."""
+        return ConfigValueString("narrator_voice","Narrator voice",description,"", tags=[ConfigValueTag.advanced,ConfigValueTag.share_row])
+    
+    @staticmethod
+    def get_narration_start_indicators() -> ConfigValue:
+        description = """List of characters used to identify the start of narrations in the LLM output."""
+        possible_characters = ["*","(","["]
+        return ConfigValueMultiSelection("narration_start_indicators","Narration start indicators",description,possible_characters, possible_characters, tags=[ConfigValueTag.advanced,ConfigValueTag.share_row])
+
+    @staticmethod
+    def get_narration_end_indicators() -> ConfigValue:
+        description = """List of characters used to identify the start of narrations in the LLM output."""
+        possible_characters = ["*",")","]"]
+        return ConfigValueMultiSelection("narration_end_indicators","Narration end indicators",description,possible_characters, possible_characters, tags=[ConfigValueTag.advanced,ConfigValueTag.share_row])
+
+    @staticmethod
+    def get_speech_start_indicators() -> ConfigValue:
+        description = """List of characters used to identify the end of narrations in the LLM output."""
+        possible_characters = ["\""]
+        return ConfigValueMultiSelection("speech_start_indicators","Speech start indicators",description,possible_characters, possible_characters, tags=[ConfigValueTag.advanced,ConfigValueTag.share_row])
+
+    @staticmethod
+    def get_speech_end_indicators() -> ConfigValue:
+        description = """List of characters used to identify the start of speech in the LLM output."""
+        possible_characters = ["\""]
+        return ConfigValueMultiSelection("speech_end_indicators","Speech end indicators",description,possible_characters, possible_characters, tags=[ConfigValueTag.advanced,ConfigValueTag.share_row])
+    
+    @staticmethod
+    def get_narration_indicators() -> ConfigValue:
+        description = """Which narration indicators to use for sentences identified as narrations.
+                        If sentences get marked as narrations and are not cut, they will be surrounded by these narration indicators the next time they are fed back to the LLM.
+                        This helps to keep the LLM consistent in its use of narration indicators."""
+        options = [e.display_name for e in NarrationIndicatorsEnum]
+        return ConfigValueSelection("narration_indicators", "Narration indicators to use", description, NarrationIndicatorsEnum.PARANTHESES.display_name, options, corresponding_enums=list(NarrationIndicatorsEnum), tags=[ConfigValueTag.advanced])
+
+    # Summary LLM Configuration
+    @staticmethod
+    def get_summary_llm_api_config_value() -> ConfigValue:
+        description = """Selects the LLM service to use for generating conversation summaries.
+        
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
+
+            If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
+            - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
+            - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+            - Hapuppy: `HAPUPPY_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+            - CrofAI: `CROF_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+            
+            By default, summaries use the same LLM as conversations. Configure this to use a different (potentially cheaper) model for summaries."""
+        return ConfigValueSelection("summary_llm_api","Summary LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Hapuppy", "CrofAI", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+
+    @staticmethod
+    def get_summary_model_config_value() -> ConfigValue:
+        model_description = """Select the model to use for generating conversation summaries. Press the *Update* button to load a list of models available from the service selected above.
+                            You can use a different (potentially cheaper) model for summaries than for conversations.
+                            The list does not provide all details about the models. For additional information please refer to the corresponding sites:
+                            - OpenRouter: https://openrouter.ai/docs#models
+                            - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/
+                            - Hapuppy: https://hapuppy.com/en/"""
+        return ConfigValueSelection("summary_model","Summary Model",model_description,"google/gemma-2-9b-it:free",["Custom Model"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+    
+    @staticmethod
+    def get_summary_custom_token_count_config_value() -> ConfigValue:
+        description = """If the summary model chosen is not recognised by Mantella, the token count for the given model will default to this number.
+                    If this is not the correct token count for your chosen model, you can change it here.
+                    Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
+        return ConfigValueInt("summary_custom_token_count","Summary Custom Token Count",description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+
+    @staticmethod
+    def get_summary_llm_params_config_value() -> ConfigValue:
+        description = """Parameters for the summary LLM model. These should be in JSON format.
+                    Common parameters include temperature (0.0-2.0), top_p (0.0-1.0), frequency_penalty (0.0-1.0), presence_penalty (0.0-1.0).
+                    Lower temperature values produce more consistent outputs, while higher values increase creativity."""
+        default_params = json.dumps({"temperature": 0.1, "top_p": 0.9}, indent=4)
+        return ConfigValueString("summary_llm_params","Summary LLM Parameters",description, default_params, tags=[ConfigValueTag.basic], row_group="llm_params_row")
+
+    # Multi-NPC LLM Configuration
+    @staticmethod
+    def get_multi_npc_llm_api_config_value() -> ConfigValue:
+        description = """Selects the LLM service to connect to for multi-NPC conversations (either local or via an API).
+        
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
+
+            If you are using an API (OpenAI, OpenRouter, NanoGPT, Hapuppy, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
+            - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
+            - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+            - Hapuppy: `HAPUPPY_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+            - CrofAI: `CROF_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
+        return ConfigValueSelection("multi_npc_llm_api","Multi-NPC & Radiant LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Hapuppy", "CrofAI", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+
+    @staticmethod
+    def get_multi_npc_model_config_value() -> ConfigValue:
+        model_description = """Select the model to use for multi-NPC conversations. Press the *Update* button to load a list of models available from the service selected above.
+                            You can use a different model for multi-NPC conversations than for single-NPC conversations.
+                            **Note:** This setting also applies to radiant conversations.
+                            The list does not provide all details about the models. For additional information please refer to the corresponding sites:
+                            - OpenRouter: https://openrouter.ai/docs#models
+                            - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/
+                            - Hapuppy: https://hapuppy.com/en/"""
+        return ConfigValueSelection("multi_npc_model","Multi-NPC & Radiant Model",model_description,"google/gemma-2-9b-it:free",["Custom Model"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+    
+    @staticmethod
+    def get_multi_npc_custom_token_count_config_value() -> ConfigValue:
+        description = """If the multi-NPC model chosen is not recognised by Mantella, the token count for the given model will default to this number.
+                    If this is not the correct token count for your chosen model, you can change it here.
+                    Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
+        return ConfigValueInt("multi_npc_custom_token_count","Multi-NPC & Radiant Custom Token Count",description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+
+    @staticmethod
+    def get_multi_npc_llm_params_config_value() -> ConfigValue:
+        description = """Parameters for the multi-NPC LLM model. These should be in JSON format.
+                    Common parameters include temperature (0.0-2.0), top_p (0.0-1.0), frequency_penalty (0.0-1.0), presence_penalty (0.0-1.0).
+                    Higher temperature values can help with more dynamic multi-character interactions."""
+        default_params = json.dumps({"temperature": 0.8, "top_p": 0.9}, indent=4)
+        return ConfigValueString("multi_npc_llm_params","Multi-NPC & Radiant LLM Parameters",description, default_params, tags=[ConfigValueTag.basic], row_group="llm_params_row")
+
+    @staticmethod
+    def get_multi_npc_bios_only_config_value() -> ConfigValue:
+        description = """Send only character bios to the LLM in multi-NPC conversations.
+                        When enabled, conversation summaries are omitted from prompts for multi-NPC chats. Other behaviors remain unchanged."""
+        return ConfigValueBool("multi_npc_bios_only", "Send Only Bios (Multi-NPC)", description, False, tags=[ConfigValueTag.share_row, ConfigValueTag.advanced])
+
+    @staticmethod
+    def get_multi_conversation_director_mode_config_value() -> ConfigValue:
+        description = """Enable Multi Conversation Director Mode for Skyrim multi-NPC conversations.
+                        When enabled, multi-NPC conversations will use a specialized director-style prompt instead of the standard multi-NPC prompt.
+                        This mode provides more detailed instructions for managing group conversations.
+                        Note: This only affects Skyrim multi-NPC conversations, not radiant or single-NPC conversations."""
+        return ConfigValueBool("multi_conversation_director_mode", "Multi Conversation Director Mode", description, False, tags=[ ConfigValueTag.share_row])
